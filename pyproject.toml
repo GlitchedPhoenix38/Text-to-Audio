@@ -1,0 +1,12 @@
+[project]
+name = "text-to-audio"
+version = "0.1.0"
+description = "Offline Text-to-Speech narration studio (local, no cloud). Text in -> WAV/SRT out."
+requires-python = ">=3.12,<3.16"
+readme = "README.md"
+license = { text = "All rights reserved" }
+
+# Planned runtime dependencies are listed in requirements.txt, NOT here.
+# Keep this pyproject minimal: it pins local dev tooling only.
+
+# Python version is pinned via .python-version (managed by uv).

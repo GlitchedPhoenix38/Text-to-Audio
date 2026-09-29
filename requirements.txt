@@ -1,0 +1,34 @@
+# ============================================================================
+# Actual working configuration (Steps 2-3 verified, 2026-09-17)
+# ----------------------------------------------------------------------------
+# Environment: Arch Linux, RTX 4050 Laptop (6 GB), driver 610.43.03 / CUDA 13.3
+# Tooling:     uv 0.12.15, CPython 3.12.14, venv at .venv (managed by uv)
+#
+# INSTALL ORDER THAT WORKED:
+#   1. uv python install 3.12
+#   2. uv venv --python 3.12 .venv
+#   3. uv pip install "torch==2.14.0+cu130" --index-url https://download.pytorch.org/whl/cu130
+#   4. uv pip install kokoro soundfile
+#   5. uv pip install "fastapi>=0.115,<1.0" "uvicorn[standard]>=0.34" python-multipart
+#   6. uv pip install pytest  (dev-only, for backend/tests/test_api.py)
+#
+# espeak-ng: NOT required on this platform for English. espeakng-loader
+#   (pulled in by misaki[en]) bundles libespeak-ng.so.1.52 + espeak-ng-data.
+#   No pacman install needed.
+#
+# == Runtime dependencies (installed) — direct ==
+kokoro==0.9.4
+soundfile==0.14.0
+fastapi==0.141.1
+uvicorn[standard]==0.53.0
+python-multipart==0.0.32
+
+# Installed from the PyTorch CUDA 13.0 index (NOT plain PyPI):
+# torch==2.14.0+cu130
+
+# == Dev/test dependencies (installed) ==
+pytest==9.1.1
+httpx>=0.27          # required by fastapi TestClient
+
+# Fix: install torch standalone first with the cu130 index, then kokoro.
+# Do NOT let plain-PyPI torch (CPU-capable) satisfy kokoro's torch dep.
