@@ -38,6 +38,8 @@ const el = {
   voiceGrid: document.getElementById("voiceGrid"),
   selectedVoice: document.getElementById("selectedVoice"),
   selectedVoiceName: document.getElementById("selectedVoiceName"),
+  previewStatus: document.getElementById("previewStatus"),
+  previewPlayer: document.getElementById("previewPlayer"),
   a11yStatus: document.getElementById("a11yStatus"),
   generate: document.getElementById("generate"),
   errorBanner: document.getElementById("errorBanner"),
@@ -75,8 +77,9 @@ const state = {
   audioUrl: null,
   currentJobId: null,
   activeJobSettings: null,
-  previewAudio: null,
   previewUrl: null,
+  previewEpoch: 0,
+  previewButton: null,
   langFilter: "All",
   genderFilter: "All",
 };
@@ -486,12 +489,42 @@ function selectVoice(id, announceChange = true) {
   if (announceChange) announce(`Selected voice ${v.name} (${id})`);
 }
 
+function restorePreviewButton(btn) {
+  btn.textContent = "Preview";
+  btn.classList.remove("btn-loading");
+  btn.disabled = false;
+}
+
+function setPreviewStatus(message, isError = false) {
+  el.previewStatus.textContent = message;
+  el.previewStatus.classList.toggle("is-error", isError);
+  announce(message);
+}
+
+function clearPreviewPlayback() {
+  el.previewPlayer.pause();
+  el.previewPlayer.removeAttribute("src");
+  el.previewPlayer.hidden = true;
+  if (state.previewUrl) {
+    URL.revokeObjectURL(state.previewUrl);
+    state.previewUrl = null;
+  }
+}
+
 async function previewVoice(id, btn) {
   if (btn.disabled) return;
   const speed = currentSpeed();
+  // A newer audition owns the player, even while an older request is in flight.
+  const epoch = ++state.previewEpoch;
+  const isCurrent = () => epoch === state.previewEpoch;
+  if (state.previewButton) restorePreviewButton(state.previewButton);
+  state.previewButton = btn;
   btn.disabled = true;
   btn.classList.add("btn-loading");
   btn.textContent = "Generating…";
+  clearPreviewPlayback();
+  const label = `${id} · ${speed.toFixed(2)}×`;
+  setPreviewStatus(`Preparing preview: ${label}`);
   try {
     const res = await fetch("/api/tts/preview", {
       method: "POST",
@@ -499,30 +532,41 @@ async function previewVoice(id, btn) {
       body: JSON.stringify({ voice: id, speed }),
     });
     const body = await res.json().catch(() => ({}));
+    if (!isCurrent()) return;
     if (!res.ok) {
       throw new Error(typeof body.detail === "string" ? body.detail : "Preview request failed.");
     }
     if (body.status === "queued") {
-      await pollUntilDone(body.job_id);
+      const job = await pollUntilDone(body.job_id, { onProgress: null, isCurrent });
+      if (!isCurrent() || !job) return;
+      if (job.status === "cancelled") {
+        setPreviewStatus(`Preview cancelled: ${label}`);
+        return;
+      }
     }
     const fres = await fetch(body.audio_url);
+    if (!isCurrent()) return;
     if (!fres.ok) throw new Error(`Preview audio request failed: HTTP ${fres.status}`);
     const blob = await fres.blob();
-    if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
+    if (!isCurrent()) return;
     state.previewUrl = URL.createObjectURL(blob);
-    if (!state.previewAudio) state.previewAudio = new Audio();
-    state.previewAudio.pause();
-    state.previewAudio.src = state.previewUrl;
-    state.previewAudio.play().catch(() => {});
-    btn.textContent = "Preview";
-    btn.classList.remove("btn-loading");
-    btn.disabled = false;
-    announce(`Playing ${id} preview at ${speed.toFixed(2)}×`);
+    el.previewPlayer.src = state.previewUrl;
+    el.previewPlayer.setAttribute("aria-label", `Voice preview: ${label}`);
+    el.previewPlayer.hidden = false;
+    try {
+      await el.previewPlayer.play();
+      if (isCurrent()) setPreviewStatus(`Playing preview: ${label}`);
+    } catch {
+      if (isCurrent()) setPreviewStatus(`Preview ready: ${label}. Press Play to listen.`);
+    }
   } catch (err) {
-    btn.textContent = "Preview";
-    btn.classList.remove("btn-loading");
-    btn.disabled = false;
-    showError(err.message || "Preview failed. Please try again.");
+    if (isCurrent()) setPreviewStatus(`Preview failed: ${err.message || "Please try again."}`, true);
+  } finally {
+    // Do not let an older invocation re-enable a button owned by a newer one.
+    if (isCurrent()) {
+      restorePreviewButton(btn);
+      state.previewButton = null;
+    }
   }
 }
 
@@ -757,12 +801,15 @@ function updateProgressUI(job) {
   }
 }
 
-async function pollUntilDone(jobId) {
+async function pollUntilDone(jobId, { onProgress = updateProgressUI, isCurrent = () => true } = {}) {
   for (;;) {
+    if (!isCurrent()) return null;
     const res = await fetch(`/api/tts/jobs/${jobId}`);
+    if (!isCurrent()) return null;
     if (!res.ok) throw new Error(`Job status request failed: HTTP ${res.status}`);
     const job = await res.json();
-    updateProgressUI(job);
+    if (!isCurrent()) return null;
+    if (onProgress) onProgress(job);
     if (job.status === "completed") return job;
     if (job.status === "cancelled") return job;
     if (job.status === "failed") {
@@ -919,6 +966,9 @@ function init() {
     onSettingsChanged();
   });
   el.voiceSearch.addEventListener("input", renderVoiceGrid);
+  // Comparing a sample while narration plays should never mix both voices.
+  el.previewPlayer.addEventListener("play", () => el.player.pause());
+  el.player.addEventListener("play", () => el.previewPlayer.pause());
   el.generate.addEventListener("click", generate);
   el.cancel.addEventListener("click", cancelGeneration);
   el.download.addEventListener("click", downloadWav);

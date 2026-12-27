@@ -427,3 +427,155 @@ test("long generation captures voice + speed at submit time", async () => {
   assert.equal(bodies[0].speed, 0.9);
   assert.equal(bodies[0].voice, "am_adam");
 });
+function deferredResponse() {
+  let resolve;
+  const promise = new Promise((r) => { resolve = r; });
+  return { promise, resolve };
+}
+
+function previewReply(voice, status = "cached", jobId = null) {
+  return {
+    ok: true, status: status === "queued" ? 202 : 200,
+    json: async () => ({
+      status, voice, speed: 1, job_id: jobId,
+      audio_url: `/api/tts/preview/${voice}/1.00/audio`,
+    }),
+  };
+}
+
+test("latest voice audition wins when an earlier request completes late", async () => {
+  const app = await boot();
+  const oldPost = deferredResponse();
+  const defaultFetch = app.window.fetch;
+  let plays = 0;
+  app.window.HTMLMediaElement.prototype.play = () => { plays++; return Promise.resolve(); };
+  app.window.fetch = (url, opts = {}) => {
+    if (String(url).endsWith("/api/tts/preview") && opts.method === "POST") {
+      const { voice } = JSON.parse(opts.body);
+      if (voice === "af_alloy") return oldPost.promise;
+    }
+    return defaultFetch(url, opts);
+  };
+  const oldBtn = app.window.document.createElement("button");
+  const newBtn = app.window.document.createElement("button");
+  const oldRequest = app.window.previewVoice("af_alloy", oldBtn);
+  await app.window.previewVoice("am_adam", newBtn);
+  oldPost.resolve(previewReply("af_alloy"));
+  await oldRequest;
+  assert.equal(plays, 1, "late Alloy must not replace the newer Adam preview");
+  assert.match($app(app, "a11yStatus").textContent, /am_adam/);
+  assert.equal(oldBtn.disabled, false);
+  assert.equal(newBtn.disabled, false);
+  app.window.close();
+});
+
+test("queued voice audition never changes the main narration progress", async () => {
+  const app = await boot();
+  app.window.setProgress(37);
+  $app(app, "genChunkInfo").textContent = "Chunk 2 of 5";
+  const defaultFetch = app.window.fetch;
+  app.window.fetch = (url, opts = {}) => {
+    if (String(url).endsWith("/api/tts/preview") && opts.method === "POST") {
+      return Promise.resolve(previewReply("af_alloy", "queued", "preview-1"));
+    }
+    return defaultFetch(url, opts);
+  };
+  await app.window.previewVoice("af_alloy", app.window.document.createElement("button"));
+  assert.equal($app(app, "progressBar").style.width, "37%");
+  assert.equal($app(app, "genChunkInfo").textContent, "Chunk 2 of 5");
+  app.window.close();
+});
+
+test("cancelled voice audition does not play or request its audio", async () => {
+  const app = await boot();
+  const defaultFetch = app.window.fetch;
+  let audioFetches = 0;
+  let plays = 0;
+  app.window.HTMLMediaElement.prototype.play = () => { plays++; return Promise.resolve(); };
+  app.window.fetch = (url, opts = {}) => {
+    const path = String(url);
+    if (path.endsWith("/api/tts/preview") && opts.method === "POST") {
+      return Promise.resolve(previewReply("af_alloy", "queued", "cancelled-preview"));
+    }
+    if (path.endsWith("/jobs/cancelled-preview")) {
+      return Promise.resolve({ ok: true, json: async () => ({ ...shortCompleted(), status: "cancelled" }) });
+    }
+    if (path.includes("/api/tts/preview/") && path.endsWith("/audio")) audioFetches++;
+    return defaultFetch(url, opts);
+  };
+  await app.window.previewVoice("af_alloy", app.window.document.createElement("button"));
+  assert.equal(audioFetches, 0);
+  assert.equal(plays, 0);
+  app.window.close();
+});
+
+test("a stale audition error cannot replace the current voice status", async () => {
+  const app = await boot();
+  const latePost = deferredResponse();
+  const defaultFetch = app.window.fetch;
+  app.window.fetch = (url, opts = {}) => {
+    if (String(url).endsWith("/api/tts/preview") && opts.method === "POST") {
+      if (JSON.parse(opts.body).voice === "af_alloy") return latePost.promise;
+    }
+    return defaultFetch(url, opts);
+  };
+  const old = app.window.previewVoice("af_alloy", app.window.document.createElement("button"));
+  await app.window.previewVoice("am_adam", app.window.document.createElement("button"));
+  latePost.resolve({ ok: false, json: async () => ({ detail: "A stale preview failed" }) });
+  await old;
+  assert.match($app(app, "a11yStatus").textContent, /am_adam/);
+  assert.equal($app(app, "errorBanner").hidden, true);
+  app.window.close();
+});
+
+test("autoplay denial leaves a labeled, replayable preview without changing narration error", async () => {
+  const app = await boot();
+  app.window.HTMLMediaElement.prototype.play = () => Promise.reject(new Error("Autoplay blocked"));
+  app.window.showError("A narration error remains visible");
+  await app.window.previewVoice("am_adam", app.window.document.createElement("button"));
+  assert.equal($app(app, "previewPlayer").hidden, false);
+  assert.match($app(app, "previewPlayer").getAttribute("aria-label"), /am_adam/);
+  assert.match($app(app, "previewStatus").textContent, /Press Play/);
+  assert.equal($app(app, "errorBanner").textContent, "A narration error remains visible");
+  app.window.close();
+});
+
+test("old preview completion cannot restore a button reused by a newer audition", async () => {
+  const app = await boot();
+  const replies = [deferredResponse(), deferredResponse(), deferredResponse()];
+  const defaultFetch = app.window.fetch;
+  let postCount = 0;
+  app.window.fetch = (url, opts = {}) => {
+    if (String(url).endsWith("/api/tts/preview") && opts.method === "POST") {
+      return replies[postCount++].promise;
+    }
+    return defaultFetch(url, opts);
+  };
+  const alloy = app.window.document.createElement("button");
+  const adam = app.window.document.createElement("button");
+  const first = app.window.previewVoice("af_alloy", alloy);
+  const second = app.window.previewVoice("am_adam", adam);
+  assert.equal(alloy.disabled, false, "new audition makes the old voice available immediately");
+  const third = app.window.previewVoice("af_alloy", alloy);
+  assert.equal(alloy.disabled, true);
+  replies[0].resolve(previewReply("af_alloy"));
+  await first;
+  assert.equal(alloy.disabled, true, "old Alloy result cannot reset the current Alloy button");
+  replies[1].resolve(previewReply("am_adam"));
+  await second;
+  replies[2].resolve(previewReply("af_alloy"));
+  await third;
+  assert.equal(alloy.disabled, false);
+  assert.match($app(app, "previewStatus").textContent, /af_alloy/);
+  app.window.close();
+});
+
+test("voice preview and narration players pause one another", async () => {
+  const app = await boot();
+  const paused = [];
+  app.window.HTMLMediaElement.prototype.pause = function () { paused.push(this.id); };
+  $app(app, "previewPlayer").dispatchEvent(new app.window.Event("play"));
+  $app(app, "player").dispatchEvent(new app.window.Event("play"));
+  assert.deepEqual(paused, ["player", "previewPlayer"]);
+  app.window.close();
+});

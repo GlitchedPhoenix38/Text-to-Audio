@@ -43,7 +43,7 @@ text-to-audio/
 │   ├── css/style.css
 │   ├── js/app.js
 │   ├── assets/favicon.svg
-│   └── tests/             # jsdom + node:test behavior tests (22)
+│   └── tests/             # jsdom + node:test behavior tests (29)
 ├── data/
 │   ├── models/            # model weights + voice manifest (ignored by git)
 │   ├── voices/            # voice files (ignored by git)
@@ -74,7 +74,7 @@ text-to-audio/
   (Documentary, Cinematic, Calm Storytelling, Fast-Paced, Dramatic,
   Educational) that set real voice+speed, custom presets (Apply/Rename/Delete,
   localStorage-only), Reset Settings, settings persistence across reload, and
-  speed-aware preview caching (voice + speed + text). Only real engine
+  speed-aware preview caching (voice + speed + text). Voice auditions have a separate replay player and status; the latest preview request always wins without changing narration progress. Only real engine
   parameters are exposed — no fake emotion/stability/clarity sliders.
   See `docs/architecture.md` §6.9.
 - **Step 7 — long-script engine:** done. Scripts up to 200,000 characters are
@@ -171,7 +171,7 @@ Long-script behavior:
 ```
 .venv/bin/python -m pytest backend/tests -v                # 86 tests (63 API + 23 chunker)
 .venv/bin/python scripts/smoke_test.py                     # live E2E -> smoke_test.wav + smoke_long.wav
-(cd frontend/tests && npm test)                            # 22 jsdom behavior tests
+(cd frontend/tests && npm test)                            # 29 jsdom behavior tests
 ```
 
 ## Next step

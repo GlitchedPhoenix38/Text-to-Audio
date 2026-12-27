@@ -347,6 +347,22 @@ audio { width: 100%; }
 
 #download { margin-top: 12px; width: 100%; }
 
+/* Voice auditions have their own status and replay controls. */
+.voice-preview {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  background: var(--input-bg);
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+}
+.voice-preview p { margin: 0; }
+.voice-preview p.is-error { color: var(--danger); }
+.voice-preview audio {
+  width: 100%;
+  margin-top: 8px;
+}
+.voice-preview audio[hidden] { display: none; }
+
 /* ---------- status grid ---------- */
 .status-grid {
   display: grid;

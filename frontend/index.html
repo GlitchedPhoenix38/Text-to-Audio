@@ -63,6 +63,11 @@
 
       <p id="voiceInfo" class="field-help" aria-live="polite">Loading voices…</p>
 
+      <div class="voice-preview">
+        <p id="previewStatus" class="field-help">Choose a voice preview to compare its sound at your current speed.</p>
+        <audio id="previewPlayer" controls preload="none" aria-label="Voice preview" hidden></audio>
+      </div>
+
       <div id="voiceGrid" class="voice-grid" aria-label="Available voices"></div>
 
       <p id="selectedVoice" class="selected-voice" aria-live="polite">
