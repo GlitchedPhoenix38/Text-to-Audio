@@ -33,7 +33,7 @@ text-to-audio/
 │   │   └── api/tts.py     # REST routes (/synthesize(-long), /jobs, ...)
 │   ├── engine/
 │   │   └── chunker.py     # deterministic paragraph→sentence→clause chunking
-│   └── tests/             # test_api.py (63 tests) + test_chunker.py (23 tests)
+│   └── tests/             # API, chunker and output isolation tests
 ├── scripts/
 │   ├── diag_environment.py
 │   ├── generate_step2.py
@@ -169,9 +169,21 @@ Long-script behavior:
 ## Tests & smoke test
 
 ```
-.venv/bin/python -m pytest backend/tests -v                # 86 tests (63 API + 23 chunker)
+.venv/bin/python -m pytest backend/tests -v                # API, chunker + output isolation tests
 .venv/bin/python scripts/smoke_test.py                     # live E2E -> smoke_test.wav + smoke_long.wav
 (cd frontend/tests && npm test)                            # 29 jsdom behavior tests
+```
+
+Backend tests use a unique disposable output directory per pytest process.
+Existing WAVs, previews and old job files in `data/output/` (or in your custom
+configured output folder) are never cleared by the test fixtures. A normal app
+run still exports to `data/output/`; optionally set `TTS_OUTPUT_DIR` to another
+writable path before launching to place new WAVs there instead.
+
+To exercise only dependency-free backend behavior (no GPU/model download), run:
+
+```
+.venv/bin/python -m pytest backend/tests/test_chunker.py backend/tests/test_output_isolation.py
 ```
 
 ## Next step

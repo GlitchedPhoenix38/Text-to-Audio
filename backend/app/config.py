@@ -14,7 +14,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data"
 MODELS_DIR = DATA_DIR / "models"         # downloaded/saved model weights
 VOICES_DIR = DATA_DIR / "voices"         # cloned / curated voice files
-OUTPUT_DIR = DATA_DIR / "output"         # exported WAV + SRT/VTT/JSON
+# A per-process override supports disposable test outputs and optional custom
+# export locations without relocating models or the rest of the data directory.
+_output_override = os.environ.get("TTS_OUTPUT_DIR")
+OUTPUT_DIR = (
+    Path(_output_override).expanduser().resolve()
+    if _output_override else DATA_DIR / "output"
+)                                           # exported WAV + SRT/VTT/JSON
 SCRIPTS_DIR = DATA_DIR / "scripts"       # long-form source scripts
 PRONUNCIATION_DIR = DATA_DIR / "pronunciations"  # pronunciation dictionary
 
